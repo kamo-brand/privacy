@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kamo admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<style>
+  :root { --bg: #F4EDEA; --card: #FFFFFF; --text: #3F4045; --muted: #5E5F66; --accent: #3200FF; --line: #D8D4D2; --danger: #C62828; --yellow: #F2CF3A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 Roboto, -apple-system, "Segoe UI", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  [hidden] { display: none !important; }
+  .logo { font-weight: 900; letter-spacing: -1px; color: var(--accent); font-size: 32px; }
+  .badge { font-size: 13px; font-weight: 900; letter-spacing: 1px; background: var(--text); color: #fff; padding: 6px 12px; border-radius: 999px; }
+  .label { font-size: 12px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field input { font-weight: 400; letter-spacing: 0; text-transform: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--text); font-size: 16px; background: #fff; }
+  .btn { min-height: 48px; padding: 0 20px; border-radius: 999px; border: 2px solid var(--text); background: #fff; font-weight: 700; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .error { color: var(--danger); font-weight: 500; margin: 0; }
+  .flag { align-self: flex-start; font-size: 11px; font-weight: 900; letter-spacing: 1px; padding: 3px 8px; border-radius: 999px; text-transform: uppercase; }
+  .flag.gallery { background: var(--yellow); color: var(--text); }
+  .flag.similar { background: var(--accent); color: #fff; }
+  .flag.dark { background: var(--text); color: #fff; }
+
+  /* Sign in */
+  #signin { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px; }
+  #signin form { width: 100%; max-width: 420px; background: var(--card); border: 2px solid var(--text); border-radius: 24px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+  #signin .logo { font-size: 48px; letter-spacing: -2px; }
+
+  /* App */
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 32px; background: var(--card); border-bottom: 2px solid var(--text); }
+  header .who { display: flex; align-items: center; gap: 16px; }
+  .layout { display: flex; flex-wrap: wrap; gap: 24px; padding: 24px 32px; }
+  nav { flex: 1 1 200px; max-width: 240px; display: flex; flex-direction: column; gap: 8px; }
+  nav button { min-height: 56px; padding: 0 16px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: 900; text-transform: uppercase; background: #fff; border: 2px solid var(--text); }
+  nav button .count { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 14px; background: var(--text); color: #fff; }
+  nav button[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  nav button[aria-current="page"] .count { background: #fff; color: var(--accent); }
+  main { flex: 999 1 760px; min-width: 0; }
+  h1 { margin: 0 0 16px; font-size: 56px; line-height: 1; font-weight: 900; letter-spacing: -2px; text-transform: uppercase; }
+  .empty { font-size: 18px; color: var(--muted); }
+
+  .shares { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .queue { flex: 1 1 380px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .tile { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 16px; background: #fff; border: 3px solid transparent; text-align: left; min-width: 0; }
+  .tile[aria-pressed="true"] { border-color: var(--accent); }
+  .tile img, .thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; background: var(--bg); display: block; }
+  .tile .name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .sub { font-size: 12px; color: var(--muted); }
+
+  .detail { flex: 1 1 520px; min-width: 0; background: #fff; border: 2px solid var(--text); border-radius: 20px; padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; }
+  .detail .photo { flex: 1 1 220px; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
+  .detail .photo img { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; border-radius: 16px; background: var(--bg); cursor: zoom-in; }
+  .detail .form { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .full { flex: 1 1 100%; display: flex; flex-direction: column; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 700; background: #fff; border: 2px solid var(--line); }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .swatch { width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line); padding: 0; }
+  .swatch[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 2px; border-color: var(--text); }
+  .matches { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+  .match { flex: 0 0 132px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; border: 2px solid var(--line); background: #fff; text-align: left; }
+  .match[aria-pressed="true"] { border-color: var(--accent); outline: 2px solid var(--accent); }
+  .match:disabled { opacity: .6; }
+  .match .name { font-size: 13px; font-weight: 700; }
+  .match .sub { font-size: 12px; color: var(--muted); }
+  .actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 12px; }
+  .actions .btn { flex: 1 1 140px; min-height: 56px; font-size: 16px; }
+  .actions .btn.primary { flex: 2 1 180px; font-size: 18px; }
+
+  .cards { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+  .card { background: #fff; border-radius: 16px; padding: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+  .card .thumb { width: 88px; }
+  .card .text { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .card .name { font-weight: 700; font-size: 17px; }
+  .card .sub { color: var(--muted); font-size: 14px; }
+  .card .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  dialog { border: 0; padding: 0; background: transparent; max-width: 92vw; max-height: 92vh; }
+  dialog::backdrop { background: rgba(20, 20, 22, .85); }
+  dialog img { max-width: 92vw; max-height: 92vh; display: block; border-radius: 12px; }
+</style>
+</head>
+<body>
+
+<section id="signin" hidden>
+  <form id="signin-form">
+    <div style="display:flex;align-items:center;gap:12px"><span class="logo">KAMO</span><span class="badge">ADMIN</span></div>
+    <label class="field label">Email<input id="email" type="email" autocomplete="email" required></label>
+    <label class="field label">Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" id="signin-error" hidden></p>
+    <button class="btn primary" type="submit" id="signin-button" style="min-height:56px;font-size:18px">Sign in</button>
+  </form>
+</section>
+
+<section id="app" hidden>
+  <header>
+    <div style="display:flex;align-items:center;gap:12px"><span class="logo">KAMO</span><span class="badge">ADMIN</span></div>
+    <div class="who"><span id="who"></span><button class="btn" id="signout" type="button">Sign out</button></div>
+  </header>
+  <div class="layout">
+    <nav aria-label="Admin sections">
+      <button type="button" data-tab="shares"><span>Shares</span><span class="count" id="count-shares">0</span></button>
+      <button type="button" data-tab="reported"><span>Reported</span><span class="count" id="count-reported">0</span></button>
+      <button type="button" data-tab="kamocodes"><span>Kamocodes</span><span class="count" id="count-kamocodes">0</span></button>
+      <button type="button" data-tab="prizes"><span>Prizes</span><span class="count" id="count-prizes">0</span></button>
+    </nav>
+    <main id="main"></main>
+  </div>
+</section>
+
+<dialog id="zoom"><img alt=""></dialog>
+
+<script>
+// Kamo admin on a computer: the same review the app has in Settings >
+// Kamowear review. Data comes from Supabase as the signed-in admin (row level
+// security and the admin RPCs check is_kamo_admin); decisions on shares go
+// through the review-kamowear Edge Function, like the app.
+const SUPABASE_URL = 'https://jxsobzdypzsijocsdnmv.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4c29iemR5cHpzaWpvY3Nkbm12Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE3MjE3NDksImV4cCI6MjEwNzI5Nzc0OX0.3dXwC3gbhptroERPVcM9tbQQitqPefGnRQoprsOt9fc';
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'kamo-admin-auth' },
+});
+
+const SUBMISSION_BUCKET = 'kamowear-submissions';
+const CATALOG_BUCKET = 'catalog-photos';
+const CATEGORIES = ['tops', 'bottoms', 'dresses', 'shoes'];
+const CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses', shoes: 'Shoes' };
+const COLORS = { black: '#1E1E1E', white: '#FFFFFF', grey: '#9A9A9E', beige: '#D9C7A7', brown: '#7A5433', navy: '#1F2A56', blue: '#3F7FD9', green: '#3E8E55', red: '#D23A3A', pink: '#F2A1C0', purple: '#8A4FC9', yellow: '#F2CF3A', orange: '#F08A2C', multicolor: 'conic-gradient(#D23A3A, #F2CF3A, #3E8E55, #3F7FD9, #8A4FC9, #D23A3A)' };
+const COLOR_LABEL = (c) => c ? c[0].toUpperCase() + c.slice(1) : '';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PLACES = { 1: '1st', 2: '2nd', 3: '3rd' };
+const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
+
+const state = { tab: 'shares', shares: [], reported: [], kamocodes: [], prizes: [], picked: null, busy: null, error: '' };
+const form = { name: '', nameFr: '', category: 'tops', brand: '', color: '', mergeId: null };
+let brands = [];
+let catalogByCategory = {};
+let photoForPiece = null;
+
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  Object.entries(attrs).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === false) return;
+    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key === 'style') node.style.cssText = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  });
+  children.flat().forEach(child => {
+    if (child === null || child === undefined || child === false) return;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  });
+  return node;
+};
+const catalogPhotoUrl = (path) => db.storage.from(CATALOG_BUCKET).getPublicUrl(path).data.publicUrl;
+const ago = (iso) => {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 60) return `${Math.max(minutes, 1)} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'Yesterday' : `${days} days ago`;
+};
+
+// ---------- Matching (same as app/services/kamowear.service.js) ----------
+const FILLER_WORDS = new Set(['the', 'and', 'with', 'les', 'des', 'une', 'avec', 'pour']);
+const nameWords = (name) => new Set((name || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !FILLER_WORDS.has(w)));
+const same = (a, b) => Boolean(a && b) && a.trim().toLowerCase() === b.trim().toLowerCase();
+const matchScore = (piece, { name, brand, color }) => {
+  const words = nameWords(name);
+  const shared = [...nameWords(piece.name), ...nameWords(piece.name_fr)].filter(w => words.has(w));
+  return (same(piece.brand, brand) ? 3 : 0) + (same(piece.color, color) ? 2 : 0) + new Set(shared).size;
+};
+const POSSIBLE_MATCH = 3;
+const POSSIBLE_PENDING_MATCH = 2;
+const rank = (pieces, reviewed) => pieces.map(p => ({ ...p, score: matchScore(p, reviewed) }))
+  .sort((a, b) => b.score - a.score || (a.name || '').localeCompare(b.name || ''));
+
+// ---------- Data ----------
+async function loadShares() {
+  const { data, error } = await db.from('kamowear_submission')
+    .select('id, name, category, image_path, photo_from_camera, photo_for, check_brand, check_color, created_at')
+    .eq('status', 'pending').order('created_at');
+  if (error) throw error;
+  if (!data.length) return [];
+  const { data: urls, error: urlError } = await db.storage.from(SUBMISSION_BUCKET)
+    .createSignedUrls(data.map(row => row.image_path), 60 * 60);
+  if (urlError) throw urlError;
+  const byPath = Object.fromEntries(urls.map(u => [u.path, u.signedUrl]));
+  return data.map(row => ({ ...row, imageUrl: byPath[row.image_path] }));
+}
+async function loadReported() {
+  const { data, error } = await db.from('kamowear_report')
+    .select('catalog_item_id, reason, catalog_item(id, name, category, image_path)').is('resolved_at', null);
+  if (error) throw error;
+  const byPiece = new Map();
+  data.filter(r => r.catalog_item).forEach(({ catalog_item: item, reason }) => {
+    const entry = byPiece.get(item.id) || { ...item, imageUrl: catalogPhotoUrl(item.image_path), count: 0, copyright: 0 };
+    entry.count += 1;
+    if (reason === 'copyright') entry.copyright += 1;
+    byPiece.set(item.id, entry);
+  });
+  return [...byPiece.values()].sort((a, b) => b.count - a.count);
+}
+async function loadKamocodes() {
+  const { data, error } = await db.rpc('admin_kamocode_reports');
+  if (error) throw error;
+  return data ?? [];
+}
+async function loadPrizes() {
+  const { data, error } = await db.rpc('admin_prize_awards');
+  if (error) throw error;
+  return (data ?? []).filter(p => p.status !== 'sent');
+}
+async function loadCatalog(category) {
+  if (catalogByCategory[category]) return catalogByCategory[category];
+  const { data, error } = await db.from('catalog_item').select('id, name, name_fr, brand, color, image_path')
+    .eq('category', category).order('name');
+  if (error) throw error;
+  catalogByCategory[category] = data.map(item => ({ ...item, imageUrl: catalogPhotoUrl(item.image_path) }));
+  return catalogByCategory[category];
+}
+async function loadBrands() {
+  const { data, error } = await db.from('catalog_item').select('brand').not('brand', 'is', null);
+  if (error) throw error;
+  const byKey = new Map();
+  data.forEach(({ brand }) => { const key = brand.trim().toLowerCase(); if (key && !byKey.has(key)) byKey.set(key, brand.trim()); });
+  brands = [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+async function review(body) {
+  const { data, error } = await db.functions.invoke('review-kamowear', { body });
+  if (error) throw error;
+  return data;
+}
+
+async function loadAll() {
+  state.error = '';
+  try {
+    const [shares, reported, kamocodes, prizes] = await Promise.all([loadShares(), loadReported(), loadKamocodes(), loadPrizes()]);
+    Object.assign(state, { shares, reported, kamocodes, prizes });
+    catalogByCategory = {};
+    loadBrands().catch(err => console.error('brands', err));
+    if (!state.shares.some(s => s.id === state.picked)) pick(state.shares[0]?.id ?? null, false);
+  } catch (err) {
+    console.error('load failed', err);
+    state.error = "Couldn't load the review list.";
+  }
+  render();
+}
+
+function pick(id, rerender = true) {
+  state.picked = id;
+  state.error = '';
+  photoForPiece = null;
+  const s = state.shares.find(x => x.id === id);
+  if (s) {
+    const checked = (s.check_color || '').trim().toLowerCase();
+    Object.assign(form, { name: s.name || '', nameFr: '', category: s.category, brand: s.check_brand || '', color: COLORS[checked] ? checked : '', mergeId: null });
+    loadCatalog(s.category).then(render).catch(err => console.error('catalog', err));
+    if (s.photo_for) {
+      db.from('catalog_item').select('id, name, image_path').eq('id', s.photo_for).maybeSingle()
+        .then(({ data }) => { photoForPiece = data ? { ...data, imageUrl: catalogPhotoUrl(data.image_path) } : null; render(); });
+    }
+  }
+  if (rerender) render();
+}
+
+async function run(key, fn, after) {
+  if (state.busy) return;
+  state.busy = key;
+  state.error = '';
+  render();
+  try {
+    await fn();
+    after();
+  } catch (err) {
+    console.error(key, err);
+    state.error = SAVE_ERROR;
+  } finally {
+    state.busy = null;
+    render();
+  }
+}
+
+function decide(action, body) {
+  const id = state.picked;
+  run(action, () => review({ action, submissionId: id, ...body }), () => {
+    const index = state.shares.findIndex(s => s.id === id);
+    state.shares = state.shares.filter(s => s.id !== id);
+    if (action === 'approve') catalogByCategory = {};
+    pick(state.shares[Math.min(index, state.shares.length - 1)]?.id ?? null, false);
+  });
+}
+
+// ---------- Render ----------
+function busyButton(key, label, attrs) {
+  return el('button', { type: 'button', disabled: Boolean(state.busy), ...attrs }, state.busy === key ? 'Saving…' : label);
+}
+
+function renderShares() {
+  const wrap = el('div');
+  wrap.append(el('h1', {}, state.shares.length ? `${state.shares.length} to review` : 'Nothing to review'));
+  if (!state.shares.length) return wrap;
+  const s = state.shares.find(x => x.id === state.picked) || state.shares[0];
+
+  const queue = el('div', { class: 'queue' }, state.shares.map(item => {
+    const flag = item.photo_for ? ['Photo', 'dark'] : item.photo_from_camera === false ? ['Gallery photo', 'gallery'] : null;
+    return el('button', { type: 'button', class: 'tile', 'aria-pressed': String(item.id === s.id), onclick: () => pick(item.id) },
+      el('img', { src: item.imageUrl, alt: '', loading: 'lazy' }),
+      el('span', { class: 'name' }, item.name || 'No name'),
+      el('span', { class: 'sub' }, `${CATEGORY_LABELS[item.category] || ''} · ${ago(item.created_at)}`),
+      flag && el('span', { class: `flag ${flag[1]}` }, flag[0]));
+  }));
+
+  const detail = el('section', { class: 'detail', 'aria-label': 'Selected piece' });
+  const photo = el('div', { class: 'photo' },
+    el('img', { src: s.imageUrl, alt: s.name || '', onclick: () => { $('#zoom img').src = s.imageUrl; $('#zoom').showModal(); } }),
+    el('span', { class: 'sub', style: 'font-size:13px;color:var(--muted)' }, `Shared ${ago(s.created_at)}`),
+    s.photo_from_camera === false && el('span', { class: 'flag gallery' }, 'Gallery photo'));
+  detail.append(photo);
+
+  if (s.photo_for) {
+    detail.append(el('div', { class: 'form' },
+      el('span', { class: 'label' }, 'Photo for'),
+      el('div', { style: 'display:flex;gap:12px;align-items:center' },
+        el('img', { class: 'thumb', style: 'width:120px', src: photoForPiece?.imageUrl || '', alt: '' }),
+        el('span', { style: 'font-weight:700' }, photoForPiece?.name || ''))));
+    detail.append(el('div', { class: 'actions' },
+      state.error && el('p', { class: 'error', style: 'flex:1 1 100%' }, state.error),
+      busyButton('photo', 'Use this photo', { class: 'btn primary', onclick: () => decide('photo', {}) }),
+      busyButton('merge', 'Keep current photo', { class: 'btn', onclick: () => decide('merge', { catalogItemId: s.photo_for }) })));
+    return el('div', {}, wrap, el('div', { class: 'shares' }, queue, detail));
+  }
+
+  const input = (label, key, extra = {}) => el('label', { class: 'field label' }, label,
+    el('input', { value: form[key], maxlength: key === 'brand' ? 60 : 80, oninput: (e) => { form[key] = e.target.value; if (key !== 'nameFr') renderMatchesOnly(); }, ...extra }));
+
+  detail.append(el('div', { class: 'form' },
+    input('Name', 'name'),
+    input('French name', 'nameFr'),
+    el('div', { class: 'field' }, el('span', { class: 'label' }, 'Category'),
+      el('div', { class: 'chips' }, CATEGORIES.map(c => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(form.category === c),
+        onclick: () => { form.category = c; form.mergeId = null; loadCatalog(c).then(render); render(); } }, CATEGORY_LABELS[c])))),
+    input('Brand', 'brand', { list: 'brand-list', autocomplete: 'off' }),
+    el('datalist', { id: 'brand-list' }, brands.map(b => el('option', { value: b }))),
+    el('div', { class: 'field' }, el('span', { class: 'label' }, 'Color'),
+      el('div', { class: 'chips' }, Object.entries(COLORS).map(([c, hex]) => el('button', { type: 'button', class: 'swatch', title: COLOR_LABEL(c),
+        'aria-label': COLOR_LABEL(c), 'aria-pressed': String(form.color === c), style: `background:${hex}`,
+        onclick: () => { form.color = form.color === c ? '' : c; render(); } }))))));
+
+  detail.append(el('div', { class: 'full', id: 'matches' }, matchesBlock(s)));
+  detail.append(el('div', { class: 'actions' },
+    state.error && el('p', { class: 'error', style: 'flex:1 1 100%' }, state.error),
+    busyButton('approve', 'Approve', { class: 'btn primary', onclick: () => {
+      if (!form.name.trim()) { state.error = 'Give it a name first.'; render(); return; }
+      decide('approve', { name: form.name.trim(), nameFr: form.nameFr.trim() || null, category: form.category, brand: form.brand.trim() || null, color: form.color || null });
+    } }),
+    busyButton('merge', 'Merge', { class: 'btn', disabled: Boolean(state.busy) || !form.mergeId, onclick: () => decide('merge', { catalogItemId: form.mergeId }) }),
+    busyButton('reject', 'Reject', { class: 'btn danger', onclick: () => decide('reject', {}) })));
+
+  return el('div', {}, wrap, el('div', { class: 'shares' }, queue, detail));
+}
+
+function matchesBlock(s) {
+  const reviewed = { name: form.name, brand: form.brand, color: form.color };
+  const others = state.shares.filter(o => o.id !== s.id && o.category === form.category && !o.photo_for)
+    .map(o => ({ ...o, brand: o.check_brand, color: o.check_color, pending: true }));
+  const ranked = [
+    ...rank(others, reviewed).filter(o => o.score >= POSSIBLE_PENDING_MATCH),
+    ...rank(catalogByCategory[form.category] || [], reviewed),
+  ];
+  if (!ranked.length) return [];
+  return [
+    el('span', { class: 'label' }, 'Already in Kamowear'),
+    el('div', { class: 'matches' }, ranked.map(p => {
+      const flag = p.pending ? ['Pending', 'dark'] : p.score >= POSSIBLE_MATCH ? ['Similar', 'similar'] : null;
+      const details = [p.brand, COLOR_LABEL(p.color)].filter(Boolean).join(' · ');
+      return el('button', { type: 'button', class: 'match', disabled: p.pending, 'aria-pressed': String(form.mergeId === p.id),
+        onclick: () => { form.mergeId = form.mergeId === p.id ? null : p.id; render(); } },
+        el('img', { class: 'thumb', src: p.imageUrl, alt: '', loading: 'lazy' }),
+        flag && el('span', { class: `flag ${flag[1]}` }, flag[0]),
+        el('span', { class: 'name' }, p.name),
+        details && el('span', { class: 'sub' }, details));
+    })),
+  ];
+}
+
+// Typing in a field re-ranks matches without rebuilding the inputs.
+function renderMatchesOnly() {
+  const box = $('#matches');
+  const s = state.shares.find(x => x.id === state.picked);
+  if (!box || !s) return;
+  const scroll = box.querySelector('.matches')?.scrollLeft || 0;
+  box.replaceChildren(...matchesBlock(s));
+  const list = box.querySelector('.matches');
+  if (list) list.scrollLeft = scroll;
+}
+
+function renderReported() {
+  return el('div', {},
+    el('h1', {}, state.reported.length ? `${state.reported.length} reported` : 'Nothing reported'),
+    state.error && el('p', { class: 'error' }, state.error),
+    el('div', { class: 'cards' }, state.reported.map(p => el('div', { class: 'card' },
+      el('img', { class: 'thumb', src: p.imageUrl, alt: '' }),
+      el('div', { class: 'text' }, el('span', { class: 'name' }, p.name),
+        el('span', { class: 'sub' }, `${p.count} report${p.count === 1 ? '' : 's'}${p.copyright ? ` · ${p.copyright} copyright` : ''}`)),
+      el('div', { class: 'btns' },
+        busyButton(`${p.id}:remove`, 'Remove', { class: 'btn danger', onclick: () => run(`${p.id}:remove`, () => rpc('resolve_kamowear_reports', { p_catalog_item_id: p.id, p_remove: true }), () => { state.reported = state.reported.filter(x => x.id !== p.id); }) }),
+        busyButton(`${p.id}:keep`, 'Keep', { class: 'btn', onclick: () => run(`${p.id}:keep`, () => rpc('resolve_kamowear_reports', { p_catalog_item_id: p.id, p_remove: false }), () => { state.reported = state.reported.filter(x => x.id !== p.id); }) }))))));
+}
+
+function renderKamocodes() {
+  return el('div', {},
+    el('h1', {}, state.kamocodes.length ? `${state.kamocodes.length} reported` : 'Nothing reported'),
+    state.error && el('p', { class: 'error' }, state.error),
+    el('div', { class: 'cards' }, state.kamocodes.map(p => el('div', { class: 'card' },
+      el('div', { class: 'text' }, el('span', { class: 'name' }, `@${p.kamocode}`),
+        el('span', { class: 'sub' }, `${p.reports} report${p.reports === 1 ? '' : 's'}`)),
+      el('div', { class: 'btns' },
+        busyButton(`${p.user_id}:reset`, 'Reset', { class: 'btn danger', onclick: () => run(`${p.user_id}:reset`, () => rpc('resolve_kamocode_reports', { p_user: p.user_id, p_reset: true }), () => { state.kamocodes = state.kamocodes.filter(x => x.user_id !== p.user_id); }) }),
+        busyButton(`${p.user_id}:keep`, 'Keep', { class: 'btn', onclick: () => run(`${p.user_id}:keep`, () => rpc('resolve_kamocode_reports', { p_user: p.user_id, p_reset: false }), () => { state.kamocodes = state.kamocodes.filter(x => x.user_id !== p.user_id); }) }))))));
+}
+
+function renderPrizes() {
+  return el('div', {},
+    el('h1', {}, state.prizes.length ? `${state.prizes.length} to send` : 'No prizes to send'),
+    state.error && el('p', { class: 'error' }, state.error),
+    el('div', { class: 'cards' }, state.prizes.map(p => el('div', { class: 'card' },
+      el('div', { class: 'text' },
+        el('span', { class: 'name' }, `${PLACES[p.place] || p.place} · ${MONTHS[Number(String(p.season).slice(5, 7)) - 1]} ${String(p.season).slice(0, 4)} · @${p.kamocode ?? '—'}`),
+        el('span', { class: 'sub' }, `$${p.amount} gift card`),
+        p.status === 'claimed' ? el('span', { style: 'user-select:all;font-weight:500' }, p.claim_email) : el('span', { class: 'sub' }, 'Waiting for the winner')),
+      p.status === 'claimed' && el('div', { class: 'btns' },
+        busyButton(p.id, 'Mark sent', { class: 'btn', onclick: () => run(p.id, () => rpc('mark_prize_sent', { p_award: p.id }), () => { state.prizes = state.prizes.filter(x => x.id !== p.id); }) }))))));
+}
+
+async function rpc(name, args) {
+  const { error } = await db.rpc(name, args);
+  if (error) throw error;
+}
+
+function render() {
+  $('#count-shares').textContent = state.shares.length;
+  $('#count-reported').textContent = state.reported.length;
+  $('#count-kamocodes').textContent = state.kamocodes.length;
+  $('#count-prizes').textContent = state.prizes.length;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false'));
+  const focused = document.activeElement;
+  const focusKey = focused && focused.closest('.form') ? [...document.querySelectorAll('.form input')].indexOf(focused) : -1;
+  const views = { shares: renderShares, reported: renderReported, kamocodes: renderKamocodes, prizes: renderPrizes };
+  $('#main').replaceChildren(views[state.tab]());
+  if (focusKey >= 0) {
+    const input = document.querySelectorAll('.form input')[focusKey];
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }
+}
+
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; state.error = ''; render(); }));
+$('#zoom').addEventListener('click', () => $('#zoom').close());
+
+// ---------- Auth ----------
+async function show(session) {
+  if (!session) {
+    $('#app').hidden = true;
+    $('#signin').hidden = false;
+    return;
+  }
+  const { data: isAdmin, error } = await db.rpc('is_kamo_admin');
+  if (error || isAdmin !== true) {
+    await db.auth.signOut();
+    $('#signin-error').textContent = error ? "Couldn't check your account. Try again." : 'This account is not a Kamo admin.';
+    $('#signin-error').hidden = false;
+    $('#app').hidden = true;
+    $('#signin').hidden = false;
+    return;
+  }
+  $('#who').textContent = session.user.email;
+  $('#signin').hidden = true;
+  $('#app').hidden = false;
+  render();
+  loadAll();
+}
+
+$('#signin-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = $('#signin-button');
+  button.disabled = true;
+  $('#signin-error').hidden = true;
+  const { data, error } = await db.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+  button.disabled = false;
+  if (error) {
+    $('#signin-error').textContent = 'Wrong email or password.';
+    $('#signin-error').hidden = false;
+    return;
+  }
+  $('#password').value = '';
+  show(data.session);
+});
+
+$('#signout').addEventListener('click', async () => {
+  await db.auth.signOut();
+  show(null);
+});
+
+// Back on the tab after a while: fresh list.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden && !state.busy) loadAll(); });
+
+db.auth.getSession().then(({ data }) => show(data.session));
+</script>
+</body>
+</html>
