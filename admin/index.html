@@ -293,12 +293,12 @@ async function run(key, fn, after) {
   }
 }
 
-function decide(action, body) {
+function decide(action, body, key = action) {
   const id = state.picked;
-  run(action, () => review({ action, submissionId: id, ...body }), () => {
+  run(key, () => review({ action, submissionId: id, ...body }), () => {
     const index = state.shares.findIndex(s => s.id === id);
     state.shares = state.shares.filter(s => s.id !== id);
-    if (action === 'approve') catalogByCategory = {};
+    if (action === 'approve' || body.usePhoto) catalogByCategory = {};
     pick(state.shares[Math.min(index, state.shares.length - 1)]?.id ?? null, false);
   });
 }
@@ -367,6 +367,7 @@ function renderShares() {
       decide('approve', { name: form.name.trim(), nameFr: form.nameFr.trim() || null, category: form.category, brand: form.brand.trim() || null, color: form.color || null });
     } }),
     busyButton('merge', 'Merge', { class: 'btn', disabled: Boolean(state.busy) || !form.mergeId, onclick: () => decide('merge', { catalogItemId: form.mergeId }) }),
+    busyButton('mergePhoto', 'Merge and use this photo', { class: 'btn', disabled: Boolean(state.busy) || !form.mergeId, onclick: () => decide('merge', { catalogItemId: form.mergeId, usePhoto: true }, 'mergePhoto') }),
     busyButton('reject', 'Reject', { class: 'btn danger', onclick: () => decide('reject', {}) })));
 
   return el('div', {}, wrap, el('div', { class: 'shares' }, queue, detail));
