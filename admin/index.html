@@ -85,6 +85,22 @@
   .card .sub { color: var(--muted); font-size: 14px; }
   .card .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
+  /* Models */
+  .picker { display: flex; flex-direction: column; gap: 8px; }
+  .picker .rows { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
+  .model-row { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; border: 2px solid var(--line); background: #fff; }
+  .model-row[aria-current="true"] { border-color: var(--accent); }
+  .model-row img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--bg); }
+  .model-row .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .model-row .name { font-weight: 900; text-transform: uppercase; font-size: 15px; }
+  .model-row .sub { font-size: 12px; color: var(--muted); }
+  .model-row .btn { min-height: 40px; padding: 0 14px; }
+  .new-model { min-height: 44px; border-radius: 12px; border: 2px dashed var(--text); background: #fff; font-weight: 900; text-transform: uppercase; }
+  .new-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .new-form .field { flex: 1 1 140px; }
+  .flag.model { background: var(--accent); color: #fff; }
+  .section-title { margin: 24px 0 12px; font-size: 24px; font-weight: 900; text-transform: uppercase; }
+
   dialog { border: 0; padding: 0; background: transparent; max-width: 92vw; max-height: 92vh; }
   dialog::backdrop { background: rgba(20, 20, 22, .85); }
   dialog img { max-width: 92vw; max-height: 92vh; display: block; border-radius: 12px; }
@@ -113,6 +129,7 @@
       <button type="button" data-tab="reported"><span>Reported</span><span class="count" id="count-reported">0</span></button>
       <button type="button" data-tab="kamocodes"><span>Kamocodes</span><span class="count" id="count-kamocodes">0</span></button>
       <button type="button" data-tab="prizes"><span>Prizes</span><span class="count" id="count-prizes">0</span></button>
+      <button type="button" data-tab="models"><span>Models</span><span class="count" id="count-models">0</span></button>
     </nav>
     <main id="main"></main>
   </div>
@@ -141,11 +158,14 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const PLACES = { 1: '1st', 2: '2nd', 3: '3rd' };
 const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
 
-const state = { tab: 'shares', shares: [], reported: [], kamocodes: [], prizes: [], picked: null, busy: null, error: '' };
+const state = { tab: 'shares', shares: [], reported: [], kamocodes: [], prizes: [], picked: null, busy: null, error: '', issues: { needsModel: [], lookalikes: [] } };
 const form = { name: '', nameFr: '', category: 'tops', brand: '', color: '', mergeId: null };
 let brands = [];
 let catalogByCategory = {};
 let photoForPiece = null;
+// The share's "Which model?" box while open (kept across redraws).
+let pickingModel = false;
+const pickerFor = {};
 
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, attrs = {}, ...children) => {
@@ -190,7 +210,7 @@ const rank = (pieces, reviewed) => pieces.map(p => ({ ...p, score: matchScore(p,
 // ---------- Data ----------
 async function loadShares() {
   const { data, error } = await db.from('kamowear_submission')
-    .select('id, name, category, image_path, photo_from_camera, photo_for, check_brand, check_color, created_at')
+    .select('id, name, category, image_path, photo_from_camera, photo_for, check_brand, check_color, model, model_fr, created_at')
     .eq('status', 'pending').order('created_at');
   if (error) throw error;
   if (!data.length) return [];
@@ -244,11 +264,90 @@ async function review(body) {
   return data;
 }
 
+// ---------- Models (supabase/migrations/20261227030000_kamowear_model_cleanup.sql in kamo-mobile) ----------
+async function loadIssues() {
+  const { data, error } = await db.rpc('admin_kamowear_model_issues');
+  if (error) throw error;
+  return { needsModel: data?.needsModel || [], lookalikes: data?.lookalikes || [] };
+}
+async function findModels(query, brand) {
+  const { data, error } = await db.rpc('admin_kamowear_models', { p_query: query?.trim() || null, p_brand: brand?.trim() || null, p_limit: 60 });
+  if (error) throw error;
+  return data;
+}
+const modelSub = (m) => `${m.brand}${m.family ? ` · ${m.family}` : ''} · ${m.colours} colour${m.colours === 1 ? '' : 's'} · ${m.closets} closet${m.closets === 1 ? '' : 's'}`;
+
+// "Which model?": search the models (by brand, name, family or nickname) and
+// put under one in a click, or make a new one. Keeps its own state and redraws
+// only itself, so typing doesn't rebuild the page. `onPick(model)` saves.
+function modelPicker({ brand, typed = '', current = null, category = null, startMaking = false, onPick }) {
+  const box = el('div', { class: 'picker' });
+  const local = { query: typed, rows: null, making: startMaking, busy: null, error: '', brand: brand || '', model: typed, family: '', category };
+  let timer = null;
+  const search = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        let rows = await findModels(local.query, brand);
+        if (!rows.length && local.query.trim() && brand) rows = await findModels('', brand);
+        local.rows = rows;
+      } catch (err) { console.error('models', err); local.rows = []; }
+      drawRows();
+    }, 250);
+  };
+  const save = async (key, fn) => {
+    if (local.busy) return;
+    local.busy = key; local.error = ''; draw();
+    try { await fn(); } catch (err) { console.error(key, err); local.error = SAVE_ERROR; }
+    local.busy = null; draw();
+  };
+  const field = (label, key) => el('label', { class: 'field label' }, label,
+    el('input', { value: local[key], maxlength: 60, autocomplete: 'off', oninput: (e) => { local[key] = e.target.value; } }));
+  // The search field stays put while the list under it changes.
+  const input = el('input', { value: local.query, 'aria-label': 'Find a model', autocomplete: 'off',
+    oninput: (e) => { local.query = e.target.value; search(); } });
+  const searchField = el('label', { class: 'field label' }, 'Find a model', input);
+  const message = el('div');
+  const rows = el('div', { class: 'rows' });
+  function drawRows() {
+    message.replaceChildren(local.error ? el('p', { class: 'error' }, local.error) : '');
+    rows.replaceChildren(...(local.rows || []).map(m => el('div', { class: 'model-row', 'aria-current': String(Boolean(current) && m.name.toLowerCase() === current.toLowerCase()) },
+      el('img', { src: m.image_path ? catalogPhotoUrl(m.image_path) : null, alt: '' }),
+      el('div', { class: 'text' }, el('span', { class: 'name' }, m.name), el('span', { class: 'sub' }, modelSub(m))),
+      el('button', { type: 'button', class: 'btn', disabled: Boolean(local.busy), onclick: () => save(m.id, () => onPick(m)) }, local.busy === m.id ? 'Saving…' : 'Put under'))));
+  }
+  function draw() {
+    if (local.making) {
+      box.replaceChildren(
+        local.error && el('p', { class: 'error' }, local.error),
+        el('div', { class: 'new-form' }, field('Brand', 'brand'), field('Model', 'model'), field('Family', 'family')),
+        el('div', { class: 'chips' }, CATEGORIES.map(c => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(local.category === c),
+          onclick: () => { local.category = c; draw(); } }, CATEGORY_LABELS[c]))),
+        el('div', { style: 'display:flex;gap:8px' },
+          el('button', { type: 'button', class: 'btn primary', disabled: Boolean(local.busy), onclick: () => save('new', async () => {
+            if (!local.brand.trim() || !local.model.trim()) throw new Error('brand and model');
+            const { data: id, error } = await db.rpc('admin_create_kamowear_model', { p_brand: local.brand.trim(), p_name: local.model.trim(), p_family: local.family.trim() || null, p_category: local.category, p_name_fr: null });
+            if (error) throw error;
+            await onPick({ id, brand: local.brand.trim(), name: local.model.trim(), name_fr: null });
+          }) }, local.busy === 'new' ? 'Saving…' : 'Create and put under'),
+          el('button', { type: 'button', class: 'btn', onclick: () => { local.making = false; draw(); } }, 'Back')));
+      return;
+    }
+    box.replaceChildren(searchField, message,
+      el('button', { type: 'button', class: 'new-model', onclick: () => { local.making = true; draw(); } }, '+ New model'),
+      rows);
+    drawRows();
+  }
+  draw();
+  search();
+  return box;
+}
+
 async function loadAll() {
   state.error = '';
   try {
-    const [shares, reported, kamocodes, prizes] = await Promise.all([loadShares(), loadReported(), loadKamocodes(), loadPrizes()]);
-    Object.assign(state, { shares, reported, kamocodes, prizes });
+    const [shares, reported, kamocodes, prizes, issues] = await Promise.all([loadShares(), loadReported(), loadKamocodes(), loadPrizes(), loadIssues()]);
+    Object.assign(state, { shares, reported, kamocodes, prizes, issues });
     catalogByCategory = {};
     loadBrands().catch(err => console.error('brands', err));
     if (!state.shares.some(s => s.id === state.picked)) pick(state.shares[0]?.id ?? null, false);
@@ -260,6 +359,7 @@ async function loadAll() {
 }
 
 function pick(id, rerender = true) {
+  if (state.picked !== id) { pickingModel = false; Object.keys(pickerFor).forEach(k => delete pickerFor[k]); }
   state.picked = id;
   state.error = '';
   photoForPiece = null;
@@ -346,7 +446,22 @@ function renderShares() {
   const input = (label, key, extra = {}) => el('label', { class: 'field label' }, label,
     el('input', { value: form[key], maxlength: key === 'brand' ? 60 : 80, oninput: (e) => { form[key] = e.target.value; if (key !== 'nameFr') renderMatchesOnly(); }, ...extra }));
 
+  const modelBox = el('div', { class: 'field' },
+    el('span', { class: 'label' }, 'Model'),
+    el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
+      !s.model && form.brand.trim() && el('span', { class: 'flag model' }, 'No model'),
+      el('span', { style: 'font-weight:900;text-transform:uppercase' }, s.model || 'No model'),
+      el('button', { type: 'button', class: 'chip', onclick: () => { pickingModel = !pickingModel; render(); } }, pickingModel ? 'Close' : 'Choose')));
+  if (pickingModel) {
+    modelBox.append(pickerFor[s.id] || (pickerFor[s.id] = modelPicker({ brand: form.brand, typed: s.model || '', current: s.model, category: form.category, onPick: async (m) => {
+      await rpc('admin_set_submission_model', { p_submission_id: s.id, p_model_id: m.id });
+      s.model = m.name; s.model_fr = m.name_fr; s.check_brand = m.brand; form.brand = m.brand;
+      pickingModel = false; delete pickerFor[s.id];
+      render();
+    } })));
+  }
   detail.append(el('div', { class: 'form' },
+    modelBox,
     input('Name', 'name'),
     input('French name', 'nameFr'),
     el('div', { class: 'field' }, el('span', { class: 'label' }, 'Category'),
@@ -446,6 +561,88 @@ function renderPrizes() {
         busyButton(p.id, 'Mark sent', { class: 'btn', onclick: () => run(p.id, () => rpc('mark_prize_sent', { p_award: p.id }), () => { state.prizes = state.prizes.filter(x => x.id !== p.id); }) }))))));
 }
 
+// The piece being fixed (its id) and the models list's search, kept across redraws.
+let fixing = null;
+let fixPicker = null;
+let allModelsBox = null;
+
+function renderModels() {
+  const { needsModel, lookalikes } = state.issues;
+  const wrap = el('div', {}, el('h1', {}, 'Models'), state.error && el('p', { class: 'error' }, state.error));
+  if (needsModel.length) {
+    wrap.append(el('div', { class: 'section-title' }, `${needsModel.length} need${needsModel.length === 1 ? 's' : ''} a model`));
+    wrap.append(el('div', { class: 'cards' }, needsModel.map(p => el('div', { class: 'card' },
+      el('img', { class: 'thumb', src: p.image_path ? catalogPhotoUrl(p.image_path) : null, alt: '' }),
+      el('div', { class: 'text' }, el('span', { class: 'name' }, p.name), el('span', { class: 'sub' }, p.brand || 'No brand')),
+      el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn', onclick: () => {
+        fixing = fixing === p.id ? null : p.id;
+        fixPicker = fixing ? modelPicker({ brand: p.brand, typed: p.name, category: p.category, onPick: async (m) => {
+          await rpc('admin_set_catalog_model', { p_catalog_item_id: p.id, p_model_id: m.id });
+          state.issues.needsModel = state.issues.needsModel.filter(x => x.id !== p.id);
+          fixing = null; fixPicker = null; render();
+        } }) : null;
+        render();
+      } }, fixing === p.id ? 'Close' : 'Fix')),
+      fixing === p.id && el('div', { style: 'flex:1 1 100%' }, fixPicker)))));
+  }
+  if (lookalikes.length) {
+    wrap.append(el('div', { class: 'section-title' }, `${lookalikes.length} look-alike${lookalikes.length === 1 ? '' : 's'}`));
+    wrap.append(el('div', { class: 'cards' }, lookalikes.map(pair => {
+      const key = `${pair.a.id}:${pair.b.id}`;
+      const drop = () => { state.issues.lookalikes = state.issues.lookalikes.filter(x => x !== pair); };
+      return el('div', { class: 'card' },
+        el('div', { class: 'text' }, el('span', { class: 'sub' }, pair.a.brand), el('span', { class: 'name' }, pair.a.name), el('span', { class: 'name' }, pair.b.name)),
+        el('div', { class: 'btns' },
+          [pair.a, pair.b].map(into => busyButton(`${key}:${into.id}`, `Merge into ${into.name}`, { class: 'btn', onclick: () => run(`${key}:${into.id}`,
+            () => rpc('admin_merge_kamowear_models', { p_from: into.id === pair.a.id ? pair.b.id : pair.a.id, p_into: into.id }), () => { drop(); allModelsBox = null; }) })),
+          busyButton(`${key}:keep`, 'Keep both', { class: 'btn', onclick: () => run(`${key}:keep`, () => rpc('admin_keep_models_apart', { p_a: pair.a.id, p_b: pair.b.id }), drop) })));
+    })));
+  }
+  wrap.append(el('div', { class: 'section-title' }, 'All models'));
+  if (!allModelsBox) allModelsBox = allModels();
+  wrap.append(allModelsBox);
+  return wrap;
+}
+
+// Every model, searchable, each with its family to change; "+ New model" on top.
+function allModels() {
+  const box = el('div', { class: 'picker', style: 'max-width:760px' });
+  const local = { query: '', rows: [], editing: null, family: '', making: false, error: '', busy: null };
+  let timer = null;
+  const search = () => { clearTimeout(timer); timer = setTimeout(async () => {
+    try { local.rows = await findModels(local.query, null); } catch (err) { console.error('models', err); }
+    draw();
+  }, 250); };
+  const input = el('input', { 'aria-label': 'Find a model', autocomplete: 'off', oninput: (e) => { local.query = e.target.value; search(); } });
+  const list = el('div', { class: 'rows', style: 'max-height:none' });
+  const creator = el('div');
+  function drawCreator() {
+    creator.replaceChildren(local.making
+      ? modelPicker({ brand: '', typed: '', startMaking: true, onPick: async () => { local.making = false; drawCreator(); search(); } })
+      : el('button', { type: 'button', class: 'new-model', style: 'width:100%', onclick: () => { local.making = true; drawCreator(); } }, '+ New model'));
+  }
+  function draw() {
+    list.replaceChildren(local.error && el('p', { class: 'error' }, local.error), ...local.rows.map(m => el('div', { class: 'model-row' },
+      el('img', { src: m.image_path ? catalogPhotoUrl(m.image_path) : null, alt: '' }),
+      el('div', { class: 'text' }, el('span', { class: 'name' }, m.name), el('span', { class: 'sub' }, modelSub(m)),
+        local.editing === m.id && el('div', { class: 'new-form', style: 'margin-top:8px' },
+          el('label', { class: 'field label' }, 'Family', el('input', { value: local.family, maxlength: 60, oninput: (e) => { local.family = e.target.value; } })),
+          el('button', { type: 'button', class: 'btn primary', disabled: Boolean(local.busy), onclick: async () => {
+            local.busy = m.id; local.error = ''; draw();
+            const { error } = await db.rpc('admin_update_kamowear_model', { p_model_id: m.id, p_family: local.family.trim() || null, p_category: null });
+            local.busy = null;
+            if (error) { console.error('family', error); local.error = SAVE_ERROR; draw(); return; }
+            local.editing = null; search();
+          } }, local.busy === m.id ? 'Saving…' : 'Save'))),
+      el('button', { type: 'button', class: 'btn', onclick: () => { local.editing = local.editing === m.id ? null : m.id; local.family = m.family || ''; draw(); } }, local.editing === m.id ? 'Close' : 'Family'))));
+  }
+  box.append(creator, el('label', { class: 'field label' }, 'Find a model', input), list);
+  drawCreator();
+  draw();
+  search();
+  return box;
+}
+
 async function rpc(name, args) {
   const { error } = await db.rpc(name, args);
   if (error) throw error;
@@ -456,10 +653,11 @@ function render() {
   $('#count-reported').textContent = state.reported.length;
   $('#count-kamocodes').textContent = state.kamocodes.length;
   $('#count-prizes').textContent = state.prizes.length;
+  $('#count-models').textContent = state.issues.needsModel.length + state.issues.lookalikes.length;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false'));
   const focused = document.activeElement;
   const focusKey = focused && focused.closest('.form') ? [...document.querySelectorAll('.form input')].indexOf(focused) : -1;
-  const views = { shares: renderShares, reported: renderReported, kamocodes: renderKamocodes, prizes: renderPrizes };
+  const views = { shares: renderShares, reported: renderReported, kamocodes: renderKamocodes, prizes: renderPrizes, models: renderModels };
   $('#main').replaceChildren(views[state.tab]());
   if (focusKey >= 0) {
     const input = document.querySelectorAll('.form input')[focusKey];
