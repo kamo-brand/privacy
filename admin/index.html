@@ -129,6 +129,8 @@
       <button type="button" data-tab="reported"><span>Reported</span><span class="count" id="count-reported">0</span></button>
       <button type="button" data-tab="kamocodes"><span>Kamocodes</span><span class="count" id="count-kamocodes">0</span></button>
       <button type="button" data-tab="prizes"><span>Prizes</span><span class="count" id="count-prizes">0</span></button>
+      <button type="button" data-tab="pieces"><span>Pieces</span><span class="count" id="count-pieces">0</span></button>
+      <button type="button" data-tab="fixes"><span>Fixes</span><span class="count" id="count-fixes">0</span></button>
       <button type="button" data-tab="models"><span>Models</span><span class="count" id="count-models">0</span></button>
     </nav>
     <main id="main"></main>
@@ -152,13 +154,23 @@ const SUBMISSION_BUCKET = 'kamowear-submissions';
 const CATALOG_BUCKET = 'catalog-photos';
 const CATEGORIES = ['tops', 'bottoms', 'dresses', 'shoes'];
 const CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses', shoes: 'Shoes' };
-const COLORS = { black: '#1E1E1E', white: '#FFFFFF', grey: '#9A9A9E', beige: '#D9C7A7', brown: '#7A5433', navy: '#1F2A56', blue: '#3F7FD9', green: '#3E8E55', red: '#D23A3A', pink: '#F2A1C0', purple: '#8A4FC9', yellow: '#F2CF3A', orange: '#F08A2C', multicolor: 'conic-gradient(#D23A3A, #F2CF3A, #3E8E55, #3F7FD9, #8A4FC9, #D23A3A)' };
-const COLOR_LABEL = (c) => c ? c[0].toUpperCase() + c.slice(1) : '';
+const COLORS = { black: '#1E1E1E', white: '#FFFFFF', grey: '#9A9A9E', beige: '#D9C7A7', brown: '#7A5433', navy: '#1F2A56', blue: '#3F7FD9', green: '#3E8E55', red: '#D23A3A', pink: '#F2A1C0', purple: '#8A4FC9', yellow: '#F2CF3A', orange: '#F08A2C', charcoal: '#3B3B3F', cream: '#F3EBDD', camel: '#B98A5A', burgundy: '#7A1F2E', coral: '#F0786A', mustard: '#D4A62A', olive: '#6E7B3A', mint: '#9FD8BC', teal: '#1E8C93', light_blue: '#9CC6F0', lavender: '#C3B1E1', multicolor: 'conic-gradient(#D23A3A, #F2CF3A, #3E8E55, #3F7FD9, #8A4FC9, #D23A3A)' };
+const COLOR_LABEL = (c) => c ? (c[0].toUpperCase() + c.slice(1)).replace('_', ' ') : '';
+// Same type keys as the app (utils/closet/pieceDetails.js).
+const TYPES = {
+  tops: ['t_shirt', 'shirt', 'sweater', 'hoodie', 'tank_top', 'polo', 'blouse', 'crop_top', 'cardigan', 'sweatshirt', 'turtleneck', 'henley', 'camisole', 'bodysuit', 'vest', 'blazer', 'jersey', 'sport_top', 'sports_bra', 'zip_hoodie', 'quarter_zip', 'fleece'],
+  bottoms: ['jeans', 'pants', 'shorts', 'skirt', 'joggers', 'chinos', 'dress_pants', 'sweatpants', 'leggings', 'cargo_pants', 'overalls', 'sport_shorts', 'swim_shorts', 'track_pants'],
+  dresses: ['mini_dress', 'midi_dress', 'maxi_dress', 'shirt_dress', 'jumpsuit', 'slip_dress', 'sweater_dress', 'romper', 'gown'],
+  shoes: ['sneakers', 'boots', 'sandals', 'loafers', 'heels', 'running_shoes', 'ankle_boots', 'winter_boots', 'dress_shoes', 'flats', 'slides', 'mules', 'hiking_boots'],
+};
+const TYPE_LABEL = (k) => k ? (k[0].toUpperCase() + k.slice(1)).replace(/_/g, ' ').replace('T shirt', 'T-shirt') : '';
+const FIX_VALUE = (field, v) => field === 'color' ? COLOR_LABEL(v) : field === 'type' ? TYPE_LABEL(v) : (v || '—');
+const FIX_FIELD = { type: 'Type', color: 'Colour', brand: 'Brand' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PLACES = { 1: '1st', 2: '2nd', 3: '3rd' };
 const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
 
-const state = { tab: 'shares', shares: [], reported: [], kamocodes: [], prizes: [], picked: null, busy: null, error: '', issues: { needsModel: [], lookalikes: [] } };
+const state = { tab: 'shares', shares: [], reported: [], kamocodes: [], prizes: [], fixes: [], pieces: [], pieceQuery: '', piece: null, picked: null, busy: null, error: '', issues: { needsModel: [], lookalikes: [] } };
 const form = { name: '', nameFr: '', category: 'tops', brand: '', color: '', mergeId: null };
 let brands = [];
 let catalogByCategory = {};
@@ -346,8 +358,9 @@ function modelPicker({ brand, typed = '', current = null, category = null, start
 async function loadAll() {
   state.error = '';
   try {
-    const [shares, reported, kamocodes, prizes, issues] = await Promise.all([loadShares(), loadReported(), loadKamocodes(), loadPrizes(), loadIssues()]);
-    Object.assign(state, { shares, reported, kamocodes, prizes, issues });
+    const [shares, reported, kamocodes, prizes, issues, fixes] = await Promise.all([loadShares(), loadReported(), loadKamocodes(), loadPrizes(), loadIssues(), loadFixes()]);
+    Object.assign(state, { shares, reported, kamocodes, prizes, issues, fixes });
+    if (state.tab === 'pieces') searchPieces();
     catalogByCategory = {};
     loadBrands().catch(err => console.error('brands', err));
     if (!state.shares.some(s => s.id === state.picked)) pick(state.shares[0]?.id ?? null, false);
@@ -643,6 +656,97 @@ function allModels() {
   return box;
 }
 
+// ---------- Live Kamowear pieces: edit one, every linked closet follows ----------
+async function loadFixes() {
+  const { data, error } = await db.rpc('admin_kamowear_fixes');
+  if (error) throw error;
+  return data || [];
+}
+
+let pieceSearchTimer = null;
+async function searchPieces() {
+  const query = state.pieceQuery;
+  const { data, error } = await db.rpc('admin_kamowear_pieces', { p_query: query.trim() || null, p_limit: 60 });
+  if (query !== state.pieceQuery) return;
+  if (error) { console.error('pieces', error); state.error = "Couldn't load the pieces."; render(); return; }
+  state.pieces = data || [];
+  if (state.piece && !state.pieces.some(p => p.id === state.piece.id)) state.piece = null;
+  render();
+}
+
+function openPiece(p) {
+  state.piece = { id: p.id, name: p.name || '', name_fr: p.name_fr || '', category: p.category, type: p.type || '', color: p.color || '', brand: p.brand || '', model: p.model, image_path: p.image_path, owners: p.owners, fixes: p.fixes, saved: null };
+  state.error = '';
+  render();
+}
+
+function renderPieces() {
+  const wrap = el('div', {}, el('h1', {}, 'Pieces'), state.error && el('p', { class: 'error' }, state.error));
+  const box = el('input', { type: 'search', placeholder: 'Brand, name or model', value: state.pieceQuery, 'aria-label': 'Search pieces', style: 'width:100%;max-width:520px;min-height:48px;padding:0 16px;border-radius:12px;border:2px solid var(--text);font-size:16px;margin-bottom:16px', oninput: (e) => {
+    state.pieceQuery = e.target.value;
+    clearTimeout(pieceSearchTimer);
+    pieceSearchTimer = setTimeout(searchPieces, 250);
+  } });
+  wrap.append(el('div', { class: 'form', style: 'display:block' }, box));
+  const p = state.piece;
+  const queue = el('div', { class: 'queue' }, state.pieces.map(item => el('button', { type: 'button', class: 'tile', 'aria-pressed': p?.id === item.id ? 'true' : 'false', onclick: () => openPiece(item) },
+    el('img', { src: item.image_path ? catalogPhotoUrl(item.image_path) : null, alt: '' }),
+    item.fixes > 0 && el('span', { class: 'flag gallery' }, `${item.fixes} fix${item.fixes === 1 ? '' : 'es'}`),
+    el('span', { class: 'name' }, [item.brand, item.name].filter(Boolean).join(' ')),
+    el('span', { class: 'sub' }, `${CATEGORY_LABELS[item.category] || ''} · ${item.owners} closet${item.owners === 1 ? '' : 's'}`))));
+  if (!p) { wrap.append(el('div', { class: 'shares' }, queue)); return wrap; }
+
+  const set = (key) => (e) => { p[key] = e.target.value; p.saved = null; };
+  const chips = (key, values, label) => el('div', { class: 'chips' }, values.map(v => el('button', { type: 'button', class: 'chip', 'aria-pressed': p[key] === v ? 'true' : 'false', onclick: () => {
+    p[key] = v; p.saved = null;
+    if (key === 'category' && !TYPES[v].includes(p.type)) p.type = '';
+    render();
+  } }, label(v))));
+  const save = () => run(`piece:${p.id}`, async () => {
+    const { data, error } = await db.rpc('admin_update_catalog_item', { p_id: p.id, p_name: p.name, p_name_fr: p.name_fr, p_category: p.category, p_type: p.type, p_color: p.color, p_brand: p.brand });
+    if (error) throw error;
+    p.saved = data;
+  }, () => { searchPieces(); });
+
+  const detail = el('div', { class: 'detail' },
+    el('div', { class: 'photo' }, el('img', { src: p.image_path ? catalogPhotoUrl(p.image_path) : null, alt: p.name, onclick: () => { $('#zoom img').src = catalogPhotoUrl(p.image_path); $('#zoom').showModal(); } })),
+    el('div', { class: 'form' },
+      p.fixes > 0 && el('button', { type: 'button', class: 'flag gallery', style: 'border:0;cursor:pointer', onclick: () => { state.tab = 'fixes'; render(); } }, `${p.fixes} fix${p.fixes === 1 ? '' : 'es'} waiting`),
+      el('label', { class: 'field' }, el('span', { class: 'label' }, 'Name'), el('input', { value: p.name, oninput: set('name') })),
+      el('label', { class: 'field' }, el('span', { class: 'label' }, 'French name'), el('input', { value: p.name_fr, oninput: set('name_fr') })),
+      el('label', { class: 'field' }, el('span', { class: 'label' }, 'Brand'), el('input', { value: p.brand, oninput: set('brand'), list: 'brand-list' })),
+      p.model && el('span', { class: 'sub' }, `Model: ${p.model} (change it on the Models tab)`),
+      el('span', { class: 'label' }, 'Category'), chips('category', CATEGORIES, c => CATEGORY_LABELS[c]),
+      el('span', { class: 'label' }, 'Type'), chips('type', TYPES[p.category] || [], TYPE_LABEL),
+      el('span', { class: 'label' }, 'Main colour'),
+      el('div', { class: 'chips' }, Object.keys(COLORS).map(c => el('button', { type: 'button', class: 'swatch', title: COLOR_LABEL(c), 'aria-label': COLOR_LABEL(c), 'aria-pressed': p.color === c ? 'true' : 'false', style: `background:${COLORS[c]}`, onclick: () => { p.color = c; p.saved = null; render(); } }))),
+      el('p', { style: 'margin:4px 0 0;background:var(--bg);border-radius:12px;padding:10px 12px' },
+        el('b', { style: 'font-size:22px;color:var(--accent)' }, String(p.owners)), ` closet${p.owners === 1 ? ' has' : 's have'} this piece. Saving changes it in all of them.`),
+      p.saved !== null && el('p', { style: 'margin:0;font-weight:700;color:var(--accent)' }, `Saved. ${p.saved} closet piece${p.saved === 1 ? '' : 's'} updated.`),
+      el('div', { class: 'actions' }, busyButton(`piece:${p.id}`, 'Save for everyone', { class: 'btn primary', onclick: save }))));
+  wrap.append(el('div', { class: 'shares' }, queue, detail));
+  if (!document.getElementById('brand-list')) document.body.append(el('datalist', { id: 'brand-list' }, brands.map(b => el('option', { value: b.name || b }))));
+  return wrap;
+}
+
+function renderFixes() {
+  return el('div', {},
+    el('h1', {}, state.fixes.length ? `${state.fixes.length} fix${state.fixes.length === 1 ? '' : 'es'}` : 'No fixes'),
+    state.error && el('p', { class: 'error' }, state.error),
+    el('div', { class: 'cards' }, state.fixes.map(f => el('div', { class: 'card' },
+      el('img', { class: 'thumb', src: f.image_path ? catalogPhotoUrl(f.image_path) : null, alt: '' }),
+      el('div', { class: 'text' },
+        el('span', { class: 'name' }, [f.brand, f.name].filter(Boolean).join(' ')),
+        el('span', {}, `${FIX_FIELD[f.field]}: `, el('s', { style: 'color:var(--muted)' }, FIX_VALUE(f.field, f.current_value)), ' → ', el('b', { style: 'color:var(--accent)' }, FIX_VALUE(f.field, f.value))),
+        el('span', { class: 'sub' }, `From @${f.kamocode ?? '—'} · ${f.owners} closet${f.owners === 1 ? ' has' : 's have'} it · ${ago(f.created_at)}`)),
+      el('div', { class: 'btns' },
+        busyButton(`${f.id}:yes`, 'Accept', { class: 'btn primary', onclick: () => run(`${f.id}:yes`, () => rpc('admin_resolve_kamowear_fix', { p_fix_id: f.id, p_accept: true }), () => {
+          state.fixes = state.fixes.filter(x => !(x.catalog_item_id === f.catalog_item_id && x.field === f.field && String(x.value).toLowerCase() === String(f.value).toLowerCase()));
+        }) }),
+        el('button', { type: 'button', class: 'btn', onclick: () => { state.tab = 'pieces'; state.pieceQuery = [f.brand, f.name].filter(Boolean).join(' '); state.piece = null; render(); searchPieces().then(() => { const p = state.pieces.find(x => x.id === f.catalog_item_id); if (p) openPiece(p); }); } }, 'Open'),
+        busyButton(`${f.id}:no`, 'No', { class: 'btn', onclick: () => run(`${f.id}:no`, () => rpc('admin_resolve_kamowear_fix', { p_fix_id: f.id, p_accept: false }), () => { state.fixes = state.fixes.filter(x => x.id !== f.id); }) }))))));
+}
+
 async function rpc(name, args) {
   const { error } = await db.rpc(name, args);
   if (error) throw error;
@@ -653,11 +757,13 @@ function render() {
   $('#count-reported').textContent = state.reported.length;
   $('#count-kamocodes').textContent = state.kamocodes.length;
   $('#count-prizes').textContent = state.prizes.length;
+  $('#count-pieces').textContent = state.pieces.length;
+  $('#count-fixes').textContent = state.fixes.length;
   $('#count-models').textContent = state.issues.needsModel.length + state.issues.lookalikes.length;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false'));
   const focused = document.activeElement;
   const focusKey = focused && focused.closest('.form') ? [...document.querySelectorAll('.form input')].indexOf(focused) : -1;
-  const views = { shares: renderShares, reported: renderReported, kamocodes: renderKamocodes, prizes: renderPrizes, models: renderModels };
+  const views = { shares: renderShares, reported: renderReported, kamocodes: renderKamocodes, prizes: renderPrizes, pieces: renderPieces, fixes: renderFixes, models: renderModels };
   $('#main').replaceChildren(views[state.tab]());
   if (focusKey >= 0) {
     const input = document.querySelectorAll('.form input')[focusKey];
@@ -665,7 +771,7 @@ function render() {
   }
 }
 
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; state.error = ''; render(); }));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; state.error = ''; render(); if (state.tab === 'pieces') searchPieces(); }));
 $('#zoom').addEventListener('click', () => $('#zoom').close());
 
 // ---------- Auth ----------
